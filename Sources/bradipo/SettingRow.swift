@@ -458,10 +458,15 @@ private struct WorkingWeek: View {
 
     private func remove(_ index: Int, on weekday: Int) {
         // The pickers go by their block's place in the day, so one that kept the keyboard would go on to edit the
-        // block after it. Ending its edit first saves it, and leaves the keyboard nowhere.
-        NSApp.keyWindow?.makeFirstResponder(nil)
-        // The block can be gone already, if the hours changed since its row was drawn.
-        if week[weekday: weekday].indices.contains(index) { week[weekday: weekday].remove(at: index) }
+        // block after it. Ending its edit first saves it, and leaves the keyboard nowhere. A picker edits its text
+        // without a field editor, so it has the keyboard itself. Anywhere else, such as on this button, the keyboard
+        // stays.
+        if let window = NSApp.keyWindow, window.firstResponder is NSDatePicker { window.makeFirstResponder(nil) }
+        // The block can be gone already, if the hours changed since its row was drawn. Two clicks before the rows are
+        // drawn again could also remove the week's last block, without which reminders would never come back.
+        if week.blockCount > 1, week[weekday: weekday].indices.contains(index) {
+            week[weekday: weekday].remove(at: index)
+        }
     }
 }
 

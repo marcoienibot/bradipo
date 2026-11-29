@@ -172,22 +172,27 @@ extension WorkingHours: RawRepresentable {
 }
 
 extension UserDefaults {
-    /// Moves the hours that bradipo saved before each day had blocks of its own, under the keys `start`, `end` and
-    /// `days`, into `key` as the raw value of `WorkingHours`, and removes the old keys. Hours already saved under
-    /// `key` stay as they are, and without old hours nothing is saved.
+    /// Moves the hours that bradipo saved before each day had blocks of its own into `key` as the raw value of
+    /// `WorkingHours`, and removes the old keys: `workingHoursStart` and `workingHoursEnd`, in minutes after
+    /// midnight, and `workingDays`, the raw value of `DaysOfWeek`. Without old hours nothing is saved. Hours already
+    /// saved under `key` stay as they are, and so do the old keys then, which only a version from before the blocks
+    /// reads.
     ///
     /// `domain` is where these defaults save their values, such as the app's bundle identifier for `standard`.
-    /// That's where `key` is looked for, because `object(forKey:)` also finds a default registered for it, which
-    /// would look saved. So it doesn't matter whether the defaults are registered yet.
-    public func migrateWorkingHours(savedIn domain: String, to key: String, fromStart start: String, end: String,
-                                    days: String) {
-        let old = [start, end, days]
-        guard persistentDomain(forName: domain)?[key] == nil, old.contains(where: { object(forKey: $0) != nil }) else {
-            return
+    /// That's the only place either the new hours or the old ones are looked for, because `object(forKey:)` also
+    /// finds a default registered for a key, which would look saved, and one that a launch argument such as
+    /// `-workingHoursStart 480` sets for that launch only. So it doesn't matter whether the defaults are registered
+    /// yet.
+    public func migrateWorkingHours(savedIn domain: String, to key: String) {
+        let saved = persistentDomain(forName: domain) ?? [:]
+        let old = ["workingHoursStart", "workingHoursEnd", "workingDays"]
+        guard saved[key] == nil, old.contains(where: { saved[$0] != nil }) else { return }
+        // Read as `integer(forKey:)` read them then, so that a value edited by hand means what it meant: a number,
+        // or text that's a whole number, as `defaults write` saves one without `-int`. Anything else was 0.
+        let numbers = old.map { name in
+            saved[name].map { ($0 as? NSNumber)?.intValue ?? ($0 as? String).flatMap { Int($0) } ?? 0 }
         }
-        // Read as bradipo read them then, so that a value edited by hand means what it meant.
-        let saved = old.map { object(forKey: $0) == nil ? nil : integer(forKey: $0) }
-        set(WorkingHours(migratingStart: saved[0], end: saved[1], days: saved[2]).rawValue, forKey: key)
+        set(WorkingHours(migratingStart: numbers[0], end: numbers[1], days: numbers[2]).rawValue, forKey: key)
         old.forEach(removeObject(forKey:))
     }
 }

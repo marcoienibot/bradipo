@@ -73,7 +73,7 @@ public enum Setting: CaseIterable, Hashable, Sendable {
         case .workingHoursOnly: ["Schedule"]
         // The rows are named after the days, each with its blocks of hours, and the days without any say Day off.
         case .workingHours:
-            ["Schedule", "Block", "Start", "End", "Time", "Weekdays", "Weekends", "Day off", "Monday", "Tuesday",
+            ["Schedule", "Blocks", "Start", "End", "Time", "Weekdays", "Weekends", "Day off", "Monday", "Tuesday",
              "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
         case .bannerPlacement: ["Reset on All Displays"]
         case .shortBreakPhrases, .longBreakPhrases: ["Banner text", "Message"]

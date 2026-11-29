@@ -11,14 +11,20 @@ private typealias Block = WorkingHours.Block
 
 @Test func savedHoursReadBackTheSame() {
     // Thursday split by a lunch break, Friday night, and the weekend off.
-    let hours = WorkingHours([
-        2: [Block(start: 9 * 60, end: 17 * 60)],
-        3: [Block(start: 9 * 60, end: 17 * 60)],
-        4: [Block(start: 9 * 60, end: 17 * 60)],
-        5: [Block(start: 8 * 60, end: 13 * 60), Block(start: 14 * 60 + 30, end: 18 * 60)],
-        6: [Block(start: 22 * 60, end: 6 * 60)],
-    ])
-    #expect(WorkingHours(rawValue: hours.rawValue) == hours)
+    let nineToFive = [Block(start: 9 * 60, end: 17 * 60)]
+    let thursday = [Block(start: 8 * 60, end: 13 * 60), Block(start: 14 * 60 + 30, end: 18 * 60)]
+    let fridayNight = [Block(start: 22 * 60, end: 6 * 60)]
+    let hours = WorkingHours([2: nineToFive, 3: nineToFive, 4: nineToFive, 5: thursday, 6: fridayNight])
+    let read = WorkingHours(rawValue: hours.rawValue)
+    // Each day is compared on its own: `==` on hours compares their raw values, with the standard library's `==`
+    // for `RawRepresentable`, so it would pass even if saving left out a block.
+    #expect(read[weekday: 1] == [])
+    #expect(read[weekday: 2] == nineToFive)
+    #expect(read[weekday: 3] == nineToFive)
+    #expect(read[weekday: 4] == nineToFive)
+    #expect(read[weekday: 5] == thursday)
+    #expect(read[weekday: 6] == fridayNight)
+    #expect(read[weekday: 7] == [])
 }
 
 @Test func savedBlocksKeepTheirOrder() {
@@ -91,9 +97,9 @@ private typealias Block = WorkingHours.Block
         == WorkingHours([1: [Block(start: 9 * 60, end: 17 * 60)]]))
 }
 
-/// Defaults of a test's own, which migrate under the keys that the app uses. A suite among the preferences leaves an
-/// empty file behind even once its domain is removed, so these are named by a path in a temporary folder, which
-/// keeps their file there instead. The folder goes with them.
+/// Defaults of a test's own, whose old hours move to the key that the app uses unless the test names another. A suite
+/// among the preferences leaves an empty file behind even once its domain is removed, so these are named by a path in
+/// a temporary folder, which keeps their file there instead. The folder goes with them.
 private final class TemporaryDefaults {
     let folder = FileManager.default.temporaryDirectory.appending(path: "bradipo-tests-\(UUID().uuidString)")
     let domain: String
@@ -116,9 +122,8 @@ private final class TemporaryDefaults {
         defaults.persistentDomain(forName: domain) ?? [:]
     }
 
-    func migrate() {
-        defaults.migrateWorkingHours(savedIn: domain, to: "workingHours", fromStart: "workingHoursStart",
-                                     end: "workingHoursEnd", days: "workingDays")
+    func migrate(to key: String = "workingHours") {
+        defaults.migrateWorkingHours(savedIn: domain, to: key)
     }
 }
 
@@ -143,6 +148,15 @@ private final class TemporaryDefaults {
     #expect(Array(preferences.saved.keys) == ["workingHours"])
 }
 
+@Test func oldHoursSavedAsTextMove() {
+    // `defaults write` saves a number as text without `-int`, and bradipo read that text as the number.
+    let preferences = TemporaryDefaults()
+    preferences.defaults.set("600", forKey: "workingHoursStart")
+    preferences.migrate()
+    #expect(preferences.saved["workingHours"] as? String
+        == "[[],[[600,1020]],[[600,1020]],[[600,1020]],[[600,1020]],[[600,1020]],[]]")
+}
+
 @Test func hoursAlreadySavedUnderTheNewKeyStay() {
     // A version from before the blocks, run after the new hours were saved, can save old ones again.
     let preferences = TemporaryDefaults()
@@ -150,6 +164,30 @@ private final class TemporaryDefaults {
     preferences.defaults.set(8 * 60, forKey: "workingHoursStart")
     preferences.migrate()
     #expect(preferences.saved["workingHours"] as? String == "[[],[],[],[],[[600,720]],[],[]]")
+    // The old hours are left as well, since only that version reads them.
+    #expect(preferences.saved["workingHoursStart"] as? Int == 8 * 60)
+}
+
+@Test func onlySavedOldHoursMove() {
+    // A launch argument such as `-workingHoursStart 480` sets a default for that launch only, so it mustn't save
+    // hours where there are none, or replace those that are saved. The arguments are the whole process's, so the
+    // test puts them back as they were.
+    let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    UserDefaults.standard.setVolatileDomain(arguments.merging(["workingHoursStart": 8 * 60]) { $1 },
+                                            forName: UserDefaults.argumentDomain)
+    defer { UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+
+    let nothingSaved = TemporaryDefaults()
+    // Like the app's, these defaults find the argument, so the migration has to tell it apart from what's saved.
+    #expect(nothingSaved.defaults.integer(forKey: "workingHoursStart") == 8 * 60)
+    nothingSaved.migrate()
+    #expect(nothingSaved.saved.isEmpty)
+
+    let tenSaved = TemporaryDefaults()
+    tenSaved.defaults.set(10 * 60, forKey: "workingHoursStart")
+    tenSaved.migrate()
+    #expect(tenSaved.saved["workingHours"] as? String
+        == "[[],[[600,1020]],[[600,1020]],[[600,1020]],[[600,1020]],[[600,1020]],[]]")
 }
 
 @Test func withoutOldHoursNothingIsSaved() {
@@ -161,12 +199,12 @@ private final class TemporaryDefaults {
 
 @Test func theOldHoursMoveAfterTheDefaultsAreRegistered() {
     // A registered default makes `object(forKey:)` find the new key, as if it were saved, which would leave the old
-    // hours where they are. It's registered for the whole process, which the other tests don't mind, as they only
-    // read what's saved.
+    // hours where they are. It's registered for the whole process, so under a key that no other test uses.
+    let key = "workingHoursRegisteredByThisTest"
     let preferences = TemporaryDefaults()
-    preferences.defaults.register(defaults: ["workingHours": WorkingHours.default.rawValue])
+    preferences.defaults.register(defaults: [key: WorkingHours.default.rawValue])
     preferences.defaults.set(8 * 60, forKey: "workingHoursStart")
-    preferences.migrate()
-    #expect(preferences.saved["workingHours"] as? String
+    preferences.migrate(to: key)
+    #expect(preferences.saved[key] as? String
         == "[[],[[480,1020]],[[480,1020]],[[480,1020]],[[480,1020]],[[480,1020]],[]]")
 }
