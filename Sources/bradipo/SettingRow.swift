@@ -375,8 +375,8 @@ private struct ShortBreakCount: View {
     }
 }
 
-/// A row for each day of the week, in the order weeks start in the person's region, with the day's blocks of
-/// working hours, or Day off.
+/// The title of the hours, and a row under it for each day of the week, in the order weeks start in the person's
+/// region, with the day's blocks of working hours, or Day off.
 private struct WorkingWeek: View {
     let apply: () -> Void
     @AppStorage(DefaultsKey.workingHours) private var week = WorkingHours.default
@@ -384,8 +384,12 @@ private struct WorkingWeek: View {
     private var weekdays: [Int] { (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 } }
 
     var body: some View {
+        // The title watches the hours for the whole week, as a modifier on the week would go to each of its rows.
+        RowLabel(.workingHours)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: week) { apply() }
         // The calendar names the days in the person's language, which could put "lundi" among English words.
-        let names = calendar.weekdayNames().full
+        let names = calendar.weekdayNames()
         ForEach(weekdays, id: \.self) { weekday in
             let day = names[weekday - 1]
             LabeledContent {
@@ -400,7 +404,8 @@ private struct WorkingWeek: View {
 
     @ViewBuilder private func blocks(on weekday: Int, named day: String) -> some View {
         let blocks = week[weekday: weekday]
-        let add = Button("Add hours to \(day)", systemImage: "plus.circle") { change { $0.addBlock(on: weekday) } }
+        let add = Button("Add hours to \(day)", systemImage: "plus.circle") { week.addBlock(on: weekday) }
+            .help("Add hours")
         if blocks.isEmpty {
             Text("Day off").foregroundStyle(.secondary)
             add
@@ -410,15 +415,17 @@ private struct WorkingWeek: View {
             Grid(alignment: .trailing, verticalSpacing: 6) {
                 ForEach(blocks.indices, id: \.self) { index in
                     let block = blocks[index]
-                    // VoiceOver can read a control's label without its row's, and one day can have several blocks.
-                    let hours = "\(TimeOfDayPicker.text(block.start)) to \(TimeOfDayPicker.text(block.end))"
+                    // VoiceOver can read a control's label without its row's. A block's place tells apart blocks with
+                    // the same hours, and stays the same while its times change.
+                    let name = "\(day), block \(index + 1)"
                     GridRow {
-                        TimeOfDayPicker(title: "\(day), \(hours), start", minutes: time(\.start, of: index, on: weekday))
+                        TimeOfDayPicker(title: "\(name), start", minutes: time(\.start, of: index, on: weekday))
                         Text("to")
-                        TimeOfDayPicker(title: "\(day), \(hours), end", minutes: time(\.end, of: index, on: weekday))
-                        Button("Remove \(day) \(hours)", systemImage: "minus.circle") {
-                            change { $0[weekday: weekday].remove(at: index) }
+                        TimeOfDayPicker(title: "\(name), end", minutes: time(\.end, of: index, on: weekday))
+                        Button("Remove \(day) block \(index + 1)", systemImage: "minus.circle") {
+                            remove(index, on: weekday)
                         }
+                        .help("Remove these hours")
                         // Without a block, reminders would never come back.
                         .disabled(week.blockCount == 1)
                         if index == blocks.count - 1 { add }
@@ -445,15 +452,16 @@ private struct WorkingWeek: View {
         Binding {
             week[weekday: weekday].indices.contains(index) ? week[weekday: weekday][index][keyPath: time] : 0
         } set: { minutes in
-            change {
-                if $0[weekday: weekday].indices.contains(index) { $0[weekday: weekday][index][keyPath: time] = minutes }
-            }
+            if week[weekday: weekday].indices.contains(index) { week[weekday: weekday][index][keyPath: time] = minutes }
         }
     }
 
-    private func change(_ edit: (inout WorkingHours) -> Void) {
-        edit(&week)
-        apply()
+    private func remove(_ index: Int, on weekday: Int) {
+        // The pickers go by their block's place in the day, so one that kept the keyboard would go on to edit the
+        // block after it. Ending its edit first saves it, and leaves the keyboard nowhere.
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        // The block can be gone already, if the hours changed since its row was drawn.
+        if week[weekday: weekday].indices.contains(index) { week[weekday: weekday].remove(at: index) }
     }
 }
 
@@ -469,21 +477,14 @@ private struct TimeOfDayPicker: View {
     @Binding var minutes: Int
 
     var body: some View {
-        DatePicker(title, selection: Binding { Self.date(minutes) } set: { date in
+        DatePicker(title, selection: Binding {
+            Date(timeIntervalSinceReferenceDate: TimeInterval(minutes * 60))
+        } set: { date in
             let time = Self.calendar.dateComponents([.hour, .minute], from: date)
             minutes = (time.hour ?? 0) * 60 + (time.minute ?? 0)
         }, displayedComponents: .hourAndMinute)
         .labelsHidden()
         .environment(\.timeZone, .gmt)
-    }
-
-    /// The time as the picker shows it, for a label that names it.
-    static func text(_ minutes: Int) -> String {
-        date(minutes).formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .interface, timeZone: .gmt))
-    }
-
-    private static func date(_ minutes: Int) -> Date {
-        Date(timeIntervalSinceReferenceDate: TimeInterval(minutes * 60))
     }
 }
 

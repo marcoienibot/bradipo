@@ -115,6 +115,8 @@ private func highlights(of query: String, in title: String) -> [String]? {
     // Each day's row is named after the day, and one without hours says Day off.
     #expect(SettingsSearch.results(for: "thursday").settings.map(\.place.setting) == [.workingHours])
     #expect(SettingsSearch.results(for: "day off").settings.map(\.place.setting) == [.workingHours])
+    // The hours of a day come in blocks.
+    #expect(SettingsSearch.results(for: "block").settings.map(\.place.setting) == [.workingHours])
 }
 
 @Test func searchFindsTheBannerPhrasesAsItsText() {

@@ -171,6 +171,27 @@ extension WorkingHours: RawRepresentable {
     }
 }
 
+extension UserDefaults {
+    /// Moves the hours that bradipo saved before each day had blocks of its own, under the keys `start`, `end` and
+    /// `days`, into `key` as the raw value of `WorkingHours`, and removes the old keys. Hours already saved under
+    /// `key` stay as they are, and without old hours nothing is saved.
+    ///
+    /// `domain` is where these defaults save their values, such as the app's bundle identifier for `standard`.
+    /// That's where `key` is looked for, because `object(forKey:)` also finds a default registered for it, which
+    /// would look saved. So it doesn't matter whether the defaults are registered yet.
+    public func migrateWorkingHours(savedIn domain: String, to key: String, fromStart start: String, end: String,
+                                    days: String) {
+        let old = [start, end, days]
+        guard persistentDomain(forName: domain)?[key] == nil, old.contains(where: { object(forKey: $0) != nil }) else {
+            return
+        }
+        // Read as bradipo read them then, so that a value edited by hand means what it meant.
+        let saved = old.map { object(forKey: $0) == nil ? nil : integer(forKey: $0) }
+        set(WorkingHours(migratingStart: saved[0], end: saved[1], days: saved[2]).rawValue, forKey: key)
+        old.forEach(removeObject(forKey:))
+    }
+}
+
 extension Calendar {
     /// The first moment of the day of `day` at which the clock shows the time, `seconds` after midnight, or later.
     /// When the clocks jump from before the time into the next day, as in Nuuk from 22:59:59 to 0:00, it's the jump,

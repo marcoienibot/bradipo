@@ -72,7 +72,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     override init() {
-        defaults.migrateWorkingHours()
+        // Before each day had blocks of its own, bradipo saved a start and an end in minutes after midnight, and the
+        // days as the raw value of `DaysOfWeek`. A build run outside its app saves its defaults under its own name.
+        defaults.migrateWorkingHours(savedIn: Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName,
+                                     to: DefaultsKey.workingHours, fromStart: "workingHoursStart",
+                                     end: "workingHoursEnd", days: "workingDays")
         defaults.register(defaults: [
             DefaultsKey.workSeconds: 20 * 60, DefaultsKey.breakSeconds: 20,
             DefaultsKey.longBreaksEnabled: true, DefaultsKey.longBreakSeconds: Int(BreakTimer.defaultLongBreakDuration),

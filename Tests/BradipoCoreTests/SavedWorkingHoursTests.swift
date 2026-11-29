@@ -1,4 +1,5 @@
 import BradipoCore
+import Foundation
 import Testing
 
 private typealias Block = WorkingHours.Block
@@ -21,10 +22,13 @@ private typealias Block = WorkingHours.Block
 }
 
 @Test func savedBlocksKeepTheirOrder() {
-    // Settings lists a day's blocks in the order they were added, and adds the next one after the last.
-    let hours = WorkingHours([5: [Block(start: 14 * 60, end: 18 * 60), Block(start: 8 * 60, end: 12 * 60)]])
-    #expect(WorkingHours(rawValue: hours.rawValue)[weekday: 5]
-        == [Block(start: 14 * 60, end: 18 * 60), Block(start: 8 * 60, end: 12 * 60)])
+    // Settings lists a day's blocks in the order they were added, and adds the next one after the last. Here
+    // Thursday's afternoon block came before its morning one. Reading and saving are checked apart, since hours that
+    // reversed the blocks both ways would still read back the same.
+    let saved = "[[],[],[],[],[[870,1080],[480,780]],[],[]]"
+    let thursday = [Block(start: 14 * 60 + 30, end: 18 * 60), Block(start: 8 * 60, end: 13 * 60)]
+    #expect(WorkingHours(rawValue: saved)[weekday: 5] == thursday)
+    #expect(WorkingHours([5: thursday]).rawValue == saved)
 }
 
 @Test func textThatIsNotAWeekReadsAsTheDefault() {
@@ -85,4 +89,84 @@ private typealias Block = WorkingHours.Block
     // A bit past Saturday's stood for no day.
     #expect(WorkingHours(migratingStart: nil, end: nil, days: DaysOfWeek.sunday.rawValue | 1 << 9)
         == WorkingHours([1: [Block(start: 9 * 60, end: 17 * 60)]]))
+}
+
+/// Defaults of a test's own, which migrate under the keys that the app uses. A suite among the preferences leaves an
+/// empty file behind even once its domain is removed, so these are named by a path in a temporary folder, which
+/// keeps their file there instead. The folder goes with them.
+private final class TemporaryDefaults {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "bradipo-tests-\(UUID().uuidString)")
+    let domain: String
+    let defaults: UserDefaults
+
+    init() {
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        domain = folder.appending(path: "defaults").path
+        defaults = UserDefaults(suiteName: domain)!
+    }
+
+    deinit {
+        defaults.removePersistentDomain(forName: domain)
+        // The file is written in the background, which can come after deleting it, but can't bring back its folder.
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// What's saved, without the defaults registered in the process, which every suite shares.
+    var saved: [String: Any] {
+        defaults.persistentDomain(forName: domain) ?? [:]
+    }
+
+    func migrate() {
+        defaults.migrateWorkingHours(savedIn: domain, to: "workingHours", fromStart: "workingHoursStart",
+                                     end: "workingHoursEnd", days: "workingDays")
+    }
+}
+
+@Test func theOldHoursMoveToTheNewKey() {
+    let preferences = TemporaryDefaults()
+    preferences.defaults.set(8 * 60, forKey: "workingHoursStart")
+    preferences.defaults.set(16 * 60, forKey: "workingHoursEnd")
+    preferences.defaults.set(DaysOfWeek([.monday, .wednesday]).rawValue, forKey: "workingDays")
+    preferences.migrate()
+    #expect(preferences.saved["workingHours"] as? String == "[[],[[480,960]],[],[[480,960]],[],[],[]]")
+    // The old keys are gone.
+    #expect(Array(preferences.saved.keys) == ["workingHours"])
+}
+
+@Test func oldHoursWithOnlySomeKeysSavedMove() {
+    // Someone who changed when the hours start and chose Saturday, but kept their end at 17:00.
+    let preferences = TemporaryDefaults()
+    preferences.defaults.set(10 * 60, forKey: "workingHoursStart")
+    preferences.defaults.set(DaysOfWeek.saturday.rawValue, forKey: "workingDays")
+    preferences.migrate()
+    #expect(preferences.saved["workingHours"] as? String == "[[],[],[],[],[],[],[[600,1020]]]")
+    #expect(Array(preferences.saved.keys) == ["workingHours"])
+}
+
+@Test func hoursAlreadySavedUnderTheNewKeyStay() {
+    // A version from before the blocks, run after the new hours were saved, can save old ones again.
+    let preferences = TemporaryDefaults()
+    preferences.defaults.set("[[],[],[],[],[[600,720]],[],[]]", forKey: "workingHours")
+    preferences.defaults.set(8 * 60, forKey: "workingHoursStart")
+    preferences.migrate()
+    #expect(preferences.saved["workingHours"] as? String == "[[],[],[],[],[[600,720]],[],[]]")
+}
+
+@Test func withoutOldHoursNothingIsSaved() {
+    // A new install keeps to the registered default, rather than saving it.
+    let preferences = TemporaryDefaults()
+    preferences.migrate()
+    #expect(preferences.saved.isEmpty)
+}
+
+@Test func theOldHoursMoveAfterTheDefaultsAreRegistered() {
+    // A registered default makes `object(forKey:)` find the new key, as if it were saved, which would leave the old
+    // hours where they are. It's registered for the whole process, which the other tests don't mind, as they only
+    // read what's saved.
+    let preferences = TemporaryDefaults()
+    preferences.defaults.register(defaults: ["workingHours": WorkingHours.default.rawValue])
+    preferences.defaults.set(8 * 60, forKey: "workingHoursStart")
+    preferences.migrate()
+    #expect(preferences.saved["workingHours"] as? String
+        == "[[],[[480,1020]],[[480,1020]],[[480,1020]],[[480,1020]],[[480,1020]],[]]")
 }

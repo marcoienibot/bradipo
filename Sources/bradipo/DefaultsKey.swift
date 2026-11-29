@@ -1,5 +1,4 @@
 import BradipoCore
-import Foundation
 
 /// The UserDefaults keys that the app and its settings window share. `AppDelegate` registers a default for each
 /// setting that starts out on, with a number, or with working hours. The others start out off or empty, like the
@@ -42,20 +41,5 @@ enum ScheduleLimits {
 
     static func shortBreaks(_ saved: Int) -> Int {
         max(1, saved)
-    }
-}
-
-extension UserDefaults {
-    /// Moves working hours saved before each day had blocks of its own into the key that replaced the old ones, and
-    /// removes those. Call it before registering the defaults, which would make the new key look saved.
-    func migrateWorkingHours() {
-        // The start and end in minutes after midnight, and the days as the raw value of `DaysOfWeek`.
-        let keys = ["workingHoursStart", "workingHoursEnd", "workingDays"]
-        guard object(forKey: DefaultsKey.workingHours) == nil,
-              keys.contains(where: { object(forKey: $0) != nil }) else { return }
-        let saved = keys.map { object(forKey: $0) == nil ? nil : integer(forKey: $0) }
-        set(WorkingHours(migratingStart: saved[0], end: saved[1], days: saved[2]).rawValue,
-            forKey: DefaultsKey.workingHours)
-        keys.forEach(removeObject(forKey:))
     }
 }
