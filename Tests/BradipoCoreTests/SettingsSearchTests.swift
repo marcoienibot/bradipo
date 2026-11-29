@@ -118,3 +118,8 @@ private func highlights(of query: String, in title: String) -> [String]? {
         == [.shortBreakPhrases, .longBreakPhrases])
     #expect(SettingsSearch.results(for: "message").settings.map(\.place.setting) == [.shortBreakPhrases, .longBreakPhrases])
 }
+
+@Test func searchFindsTheSnoozeSettingsByOtherWordsForPuttingABreakOff() {
+    // Someone looking for a way to put a break off might not think of the word "snooze".
+    #expect(SettingsSearch.results(for: "postpone").settings.map(\.place.setting) == [.snoozeBreaks, .snoozeLength])
+}
