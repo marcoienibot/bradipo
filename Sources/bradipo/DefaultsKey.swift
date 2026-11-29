@@ -1,8 +1,9 @@
 import BradipoCore
+import Foundation
 
 /// The UserDefaults keys that the app and its settings window share. `AppDelegate` registers a default for each
-/// setting that starts out on or with a number. The others start out off or empty, like the `false` that
-/// `@AppStorage` falls back to.
+/// setting that starts out on, with a number, or with working hours. The others start out off or empty, like the
+/// `false` that `@AppStorage` falls back to.
 enum DefaultsKey {
     static let workSeconds = "workSeconds"
     static let breakSeconds = "breakSeconds"
@@ -24,12 +25,8 @@ enum DefaultsKey {
     static let deferBreaksDuringMeetings = "pauseDuringMeetings"
     static let ignoredMeetingApps = "ignoredMeetingApps"
     static let workingHoursOnly = "workingHoursOnly"
-    /// Minutes after midnight.
-    static let workingHoursStart = "workingHoursStart"
-    /// Minutes after midnight.
-    static let workingHoursEnd = "workingHoursEnd"
-    /// The raw value of `DaysOfWeek`.
-    static let workingDays = "workingDays"
+    /// The raw value of `WorkingHours`.
+    static let workingHours = "workingHours"
     /// The `Date` at which a timed pause ends. Absent while there's none, as it is while reminders are paused
     /// indefinitely, which a relaunch resumes.
     static let pauseEnd = "pauseEnd"
@@ -46,15 +43,19 @@ enum ScheduleLimits {
     static func shortBreaks(_ saved: Int) -> Int {
         max(1, saved)
     }
+}
 
-    /// A time of day in minutes after midnight, from 0:00 to 23:59.
-    static func timeOfDay(_ saved: Int) -> Int {
-        min(24 * 60 - 1, max(0, saved))
-    }
-
-    /// Without a day, reminders would never come back, so that brings back the default days.
-    static func workingDays(_ saved: Int) -> DaysOfWeek {
-        let days = DaysOfWeek(rawValue: saved).intersection(.everyDay)
-        return days.isEmpty ? .mondayToFriday : days
+extension UserDefaults {
+    /// Moves working hours saved before each day had blocks of its own into the key that replaced the old ones, and
+    /// removes those. Call it before registering the defaults, which would make the new key look saved.
+    func migrateWorkingHours() {
+        // The start and end in minutes after midnight, and the days as the raw value of `DaysOfWeek`.
+        let keys = ["workingHoursStart", "workingHoursEnd", "workingDays"]
+        guard object(forKey: DefaultsKey.workingHours) == nil,
+              keys.contains(where: { object(forKey: $0) != nil }) else { return }
+        let saved = keys.map { object(forKey: $0) == nil ? nil : integer(forKey: $0) }
+        set(WorkingHours(migratingStart: saved[0], end: saved[1], days: saved[2]).rawValue,
+            forKey: DefaultsKey.workingHours)
+        keys.forEach(removeObject(forKey:))
     }
 }

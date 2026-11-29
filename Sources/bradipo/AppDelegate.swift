@@ -57,9 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Nil while reminders run at all hours.
     private var workingHours: WorkingHours? {
         guard defaults.bool(forKey: DefaultsKey.workingHoursOnly) else { return nil }
-        return WorkingHours(start: ScheduleLimits.timeOfDay(defaults.integer(forKey: DefaultsKey.workingHoursStart)),
-                            end: ScheduleLimits.timeOfDay(defaults.integer(forKey: DefaultsKey.workingHoursEnd)),
-                            days: ScheduleLimits.workingDays(defaults.integer(forKey: DefaultsKey.workingDays)))
+        return WorkingHours(rawValue: defaults.string(forKey: DefaultsKey.workingHours) ?? "")
     }
     private func withinWorkingHours(at date: Date) -> Bool {
         workingHours?.contains(date, in: calendar) ?? true
@@ -74,13 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     override init() {
+        defaults.migrateWorkingHours()
         defaults.register(defaults: [
             DefaultsKey.workSeconds: 20 * 60, DefaultsKey.breakSeconds: 20,
             DefaultsKey.longBreaksEnabled: true, DefaultsKey.longBreakSeconds: Int(BreakTimer.defaultLongBreakDuration),
             DefaultsKey.shortBreaksBeforeLongBreak: BreakTimer.defaultShortBreaksBeforeLongBreak,
             DefaultsKey.showBreakBanner: true, DefaultsKey.deferBreaksDuringMeetings: true,
-            DefaultsKey.workingHoursStart: 9 * 60, DefaultsKey.workingHoursEnd: 17 * 60,
-            DefaultsKey.workingDays: DaysOfWeek.mondayToFriday.rawValue,
+            DefaultsKey.workingHours: WorkingHours.default.rawValue,
         ])
         clock = BreakTimer(workDuration: defaults.duration(forKey: DefaultsKey.workSeconds),
                            breakDuration: defaults.duration(forKey: DefaultsKey.breakSeconds),
@@ -347,6 +345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let time = clock.formattedRemainingTime
         let resting = clock.phase == .resting
         // Outside working hours nothing else ticks, and a countdown that's held within them resets as they end.
+        // Where blocks touch or overlap, the tick at a boundary between them finds the hours still on, so it changes
+        // nothing. Outside them, the next boundary is always where they begin, so it says when reminders are back.
         let boundary = clock.timeUntilNextTick == nil ? workingHours?.nextBoundary(after: date, in: calendar) : nil
         let reason: String? = switch clock.pauseReason {
         case .manual: pauseDescription(until: clock.pauseEnd, from: date)

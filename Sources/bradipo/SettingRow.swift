@@ -28,9 +28,7 @@ struct SettingRow: View {
         case .workingHoursOnly:
             SavedToggle(setting: setting, key: DefaultsKey.workingHoursOnly, apply: host.apply)
         case .workingHours:
-            DependentRow(on: DefaultsKey.workingHoursOnly) { WorkingHoursTimes(apply: host.apply) }
-        case .workingDays:
-            DependentRow(on: DefaultsKey.workingHoursOnly) { WorkingDays(apply: host.apply) }
+            DependentRow(on: DefaultsKey.workingHoursOnly) { WorkingWeek(apply: host.apply) }
         case .showBanner:
             SavedToggle(setting: setting, key: DefaultsKey.showBreakBanner, apply: host.apply)
         case .bannerPlacement:
@@ -377,33 +375,90 @@ private struct ShortBreakCount: View {
     }
 }
 
-/// When working hours start and end, each saved in minutes after midnight.
-private struct WorkingHoursTimes: View {
+/// A row for each day of the week, in the order weeks start in the person's region, with the day's blocks of
+/// working hours, or Day off.
+private struct WorkingWeek: View {
     let apply: () -> Void
-    @AppStorage(DefaultsKey.workingHoursStart) private var start = 0
-    @AppStorage(DefaultsKey.workingHoursEnd) private var end = 0
+    @AppStorage(DefaultsKey.workingHours) private var week = WorkingHours.default
+    @Environment(\.calendar) private var calendar
+    private var weekdays: [Int] { (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 } }
 
     var body: some View {
-        LabeledContent {
-            // VoiceOver can read a picker's label without its row's.
-            TimeOfDayPicker(title: "\(Setting.workingHours.title), start", minutes: $start)
-            Text("to")
-            TimeOfDayPicker(title: "\(Setting.workingHours.title), end", minutes: $end)
-        } label: {
-            RowLabel(.workingHours, detail: detail)
+        // The calendar names the days in the person's language, which could put "lundi" among English words.
+        let names = calendar.weekdayNames().full
+        ForEach(weekdays, id: \.self) { weekday in
+            let day = names[weekday - 1]
+            LabeledContent {
+                blocks(on: weekday, named: day)
+            } label: {
+                RowLabel(title: day, detail: nil)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
         }
-        .onChange(of: start) { apply() }
-        .onChange(of: end) { apply() }
     }
 
-    private var detail: String? {
-        let start = ScheduleLimits.timeOfDay(start), end = ScheduleLimits.timeOfDay(end)
-        return start == end ? "Lasts 24 hours." : end < start ? "Ends the next day." : nil
+    @ViewBuilder private func blocks(on weekday: Int, named day: String) -> some View {
+        let blocks = week[weekday: weekday]
+        let add = Button("Add hours to \(day)", systemImage: "plus.circle") { change { $0.addBlock(on: weekday) } }
+        if blocks.isEmpty {
+            Text("Day off").foregroundStyle(.secondary)
+            add
+        } else {
+            // Columns keep the remove buttons in line, as only the last block has an add button beside it, and put
+            // a block's detail under its times.
+            Grid(alignment: .trailing, verticalSpacing: 6) {
+                ForEach(blocks.indices, id: \.self) { index in
+                    let block = blocks[index]
+                    // VoiceOver can read a control's label without its row's, and one day can have several blocks.
+                    let hours = "\(TimeOfDayPicker.text(block.start)) to \(TimeOfDayPicker.text(block.end))"
+                    GridRow {
+                        TimeOfDayPicker(title: "\(day), \(hours), start", minutes: time(\.start, of: index, on: weekday))
+                        Text("to")
+                        TimeOfDayPicker(title: "\(day), \(hours), end", minutes: time(\.end, of: index, on: weekday))
+                        Button("Remove \(day) \(hours)", systemImage: "minus.circle") {
+                            change { $0[weekday: weekday].remove(at: index) }
+                        }
+                        // Without a block, reminders would never come back.
+                        .disabled(week.blockCount == 1)
+                        if index == blocks.count - 1 { add }
+                    }
+                    if let detail = Self.detail(block) {
+                        GridRow {
+                            Text(detail)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .gridCellColumns(3)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func detail(_ block: WorkingHours.Block) -> String? {
+        block.start == block.end ? "Lasts 24 hours." : block.end < block.start ? "Ends the next day." : nil
+    }
+
+    /// A time of a block, which can go away while its picker still has the keyboard.
+    private func time(_ time: WritableKeyPath<WorkingHours.Block, Int>, of index: Int, on weekday: Int) -> Binding<Int> {
+        Binding {
+            week[weekday: weekday].indices.contains(index) ? week[weekday: weekday][index][keyPath: time] : 0
+        } set: { minutes in
+            change {
+                if $0[weekday: weekday].indices.contains(index) { $0[weekday: weekday][index][keyPath: time] = minutes }
+            }
+        }
+    }
+
+    private func change(_ edit: (inout WorkingHours) -> Void) {
+        edit(&week)
+        apply()
     }
 }
 
-/// A time of day saved in minutes after midnight. The picker shows it on a day in GMT, which never changes its
-/// clocks, so it can't land on a time that the local clocks skip today.
+/// A time of day in minutes after midnight. The picker shows it on a day in GMT, which never changes its clocks,
+/// so it can't land on a time that the local clocks skip today.
 private struct TimeOfDayPicker: View {
     private static let calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -414,45 +469,21 @@ private struct TimeOfDayPicker: View {
     @Binding var minutes: Int
 
     var body: some View {
-        DatePicker(title, selection: Binding {
-            Date(timeIntervalSinceReferenceDate: TimeInterval(ScheduleLimits.timeOfDay(minutes) * 60))
-        } set: { date in
+        DatePicker(title, selection: Binding { Self.date(minutes) } set: { date in
             let time = Self.calendar.dateComponents([.hour, .minute], from: date)
             minutes = (time.hour ?? 0) * 60 + (time.minute ?? 0)
         }, displayedComponents: .hourAndMinute)
         .labelsHidden()
         .environment(\.timeZone, .gmt)
     }
-}
 
-/// A checkbox for each day of the week, in the order weeks start in the person's region.
-private struct WorkingDays: View {
-    let apply: () -> Void
-    @AppStorage(DefaultsKey.workingDays) private var saved = 0
-    @Environment(\.calendar) private var calendar
-    private var weekdays: [Int] { (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 } }
+    /// The time as the picker shows it, for a label that names it.
+    static func text(_ minutes: Int) -> String {
+        date(minutes).formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .interface, timeZone: .gmt))
+    }
 
-    var body: some View {
-        let days = ScheduleLimits.workingDays(saved)
-        // The calendar names the days in the person's language, which could put "lun" among English words.
-        let names = calendar.weekdayNames()
-        LabeledContent {
-            HStack(spacing: 12) {
-                ForEach(weekdays, id: \.self) { weekday in
-                    let day = DaysOfWeek(weekday: weekday)
-                    Toggle(names.short[weekday - 1], isOn: Binding { days.contains(day) } set: {
-                        saved = ($0 ? days.union(day) : days.subtracting(day)).rawValue
-                    })
-                    .accessibilityLabel(names.full[weekday - 1])
-                    // Without a day, reminders would never come back.
-                    .disabled(days == day)
-                }
-            }
-            .toggleStyle(.checkbox)
-        } label: {
-            RowLabel(.workingDays)
-        }
-        .onChange(of: saved) { apply() }
+    private static func date(_ minutes: Int) -> Date {
+        Date(timeIntervalSinceReferenceDate: TimeInterval(minutes * 60))
     }
 }
 

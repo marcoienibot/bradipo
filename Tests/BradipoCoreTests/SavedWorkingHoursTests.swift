@@ -1,0 +1,88 @@
+import BradipoCore
+import Testing
+
+private typealias Block = WorkingHours.Block
+
+@Test func theDefaultIsSavedAsSevenDaysFromSunday() {
+    // Settings and the app read this text from the preferences, so it has to stay readable across versions.
+    #expect(WorkingHours.default.rawValue == "[[],[[540,1020]],[[540,1020]],[[540,1020]],[[540,1020]],[[540,1020]],[]]")
+}
+
+@Test func savedHoursReadBackTheSame() {
+    // Thursday split by a lunch break, Friday night, and the weekend off.
+    let hours = WorkingHours([
+        2: [Block(start: 9 * 60, end: 17 * 60)],
+        3: [Block(start: 9 * 60, end: 17 * 60)],
+        4: [Block(start: 9 * 60, end: 17 * 60)],
+        5: [Block(start: 8 * 60, end: 13 * 60), Block(start: 14 * 60 + 30, end: 18 * 60)],
+        6: [Block(start: 22 * 60, end: 6 * 60)],
+    ])
+    #expect(WorkingHours(rawValue: hours.rawValue) == hours)
+}
+
+@Test func savedBlocksKeepTheirOrder() {
+    // Settings lists a day's blocks in the order they were added, and adds the next one after the last.
+    let hours = WorkingHours([5: [Block(start: 14 * 60, end: 18 * 60), Block(start: 8 * 60, end: 12 * 60)]])
+    #expect(WorkingHours(rawValue: hours.rawValue)[weekday: 5]
+        == [Block(start: 14 * 60, end: 18 * 60), Block(start: 8 * 60, end: 12 * 60)])
+}
+
+@Test func textThatIsNotAWeekReadsAsTheDefault() {
+    // Without a block, reminders would never come back.
+    #expect(WorkingHours(rawValue: "") == .default)
+    #expect(WorkingHours(rawValue: "9:00-17:00") == .default)
+    #expect(WorkingHours(rawValue: #"{"2": [[540, 1020]]}"#) == .default)
+}
+
+@Test func aWeekWithoutBlocksReadsAsTheDefault() {
+    #expect(WorkingHours(rawValue: "[[],[],[],[],[],[],[]]") == .default)
+}
+
+@Test func savedTimesOutOfRangeMoveIntoTheDay() {
+    // Monday from before its midnight to after the next one.
+    #expect(WorkingHours(rawValue: "[[],[[-30,1500]]]")[weekday: 2] == [Block(start: 0, end: 23 * 60 + 59)])
+}
+
+@Test func whatIsNotABlockIsLeftOut() {
+    // Monday has a block with one time, one with three, one with a fraction of a minute, and some text, around a
+    // block that's fine. Tuesday is text rather than a list of blocks.
+    let hours = WorkingHours(rawValue: #"""
+        [[],[[540],[540,1020,0],[540.5,1020],"9:00",[600,720]],"9:00-17:00",[[600,720]]]
+        """#)
+    #expect(hours[weekday: 2] == [Block(start: 600, end: 720)])
+    #expect(hours[weekday: 3] == [])
+    // Wednesday keeps its place after Tuesday's text.
+    #expect(hours[weekday: 4] == [Block(start: 600, end: 720)])
+}
+
+@Test func daysAfterTheSeventhAreLeftOut() {
+    let hours = WorkingHours(rawValue: "[[],[],[],[],[],[],[[600,720]],[[600,720]]]")
+    #expect(hours == WorkingHours([7: [Block(start: 600, end: 720)]]))
+}
+
+@Test func fewerThanSevenDaysLeaveTheRestOff() {
+    #expect(WorkingHours(rawValue: "[[],[[600,720]]]") == WorkingHours([2: [Block(start: 600, end: 720)]]))
+}
+
+@Test func theOldHoursBecomeABlockOnEachOfTheirDays() {
+    let hours = WorkingHours(migratingStart: 8 * 60, end: 16 * 60, days: DaysOfWeek([.monday, .wednesday]).rawValue)
+    #expect(hours == WorkingHours([2: [Block(start: 8 * 60, end: 16 * 60)], 4: [Block(start: 8 * 60, end: 16 * 60)]]))
+}
+
+@Test func oldValuesThatWereNeverSavedKeepTheirDefaults() {
+    // Someone who only changed when the hours start had them end at 17:00 from Monday to Friday.
+    #expect(WorkingHours(migratingStart: 10 * 60, end: nil, days: nil)
+        == WorkingHours(start: 10 * 60, end: 17 * 60, days: .mondayToFriday))
+    // Someone who only chose the days had them from 9:00 to 17:00.
+    #expect(WorkingHours(migratingStart: nil, end: nil, days: DaysOfWeek.saturday.rawValue)
+        == WorkingHours([7: [Block(start: 9 * 60, end: 17 * 60)]]))
+}
+
+@Test func oldValuesEditedByHandAreReadAsTheyWereThen() {
+    // Times out of range moved into the day, and without a day the hours applied from Monday to Friday.
+    #expect(WorkingHours(migratingStart: -60, end: 2000, days: 0)
+        == WorkingHours(start: 0, end: 23 * 60 + 59, days: .mondayToFriday))
+    // A bit past Saturday's stood for no day.
+    #expect(WorkingHours(migratingStart: nil, end: nil, days: DaysOfWeek.sunday.rawValue | 1 << 9)
+        == WorkingHours([1: [Block(start: 9 * 60, end: 17 * 60)]]))
+}
