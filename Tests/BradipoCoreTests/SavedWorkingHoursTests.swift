@@ -169,25 +169,28 @@ private final class TemporaryDefaults {
 }
 
 @Test func onlySavedOldHoursMove() {
-    // A launch argument such as `-workingHoursStart 480` sets a default for that launch only, so it mustn't save
-    // hours where there are none, or replace those that are saved. The arguments are the whole process's, so the
-    // test puts them back as they were.
-    let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-    UserDefaults.standard.setVolatileDomain(arguments.merging(["workingHoursStart": 8 * 60]) { $1 },
-                                            forName: UserDefaults.argumentDomain)
-    defer { UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+    // Defaults also find values that they didn't save, such as one that a launch argument like
+    // `-workingHoursStart 480` sets for that launch only, so such a value mustn't save hours where there are none, or
+    // mix into those that are saved. The arguments are the whole process's, so a suite that these defaults look in
+    // after what they saved holds the value instead.
+    let elsewhere = TemporaryDefaults()
+    elsewhere.defaults.set(8 * 60, forKey: "workingHoursStart")
 
     let nothingSaved = TemporaryDefaults()
-    // Like the app's, these defaults find the argument, so the migration has to tell it apart from what's saved.
+    nothingSaved.defaults.addSuite(named: elsewhere.domain)
+    // Like the app's defaults with the argument, these find the value, so the migration has to tell it apart from
+    // what's saved.
     #expect(nothingSaved.defaults.integer(forKey: "workingHoursStart") == 8 * 60)
     nothingSaved.migrate()
     #expect(nothingSaved.saved.isEmpty)
 
-    let tenSaved = TemporaryDefaults()
-    tenSaved.defaults.set(10 * 60, forKey: "workingHoursStart")
-    tenSaved.migrate()
-    #expect(tenSaved.saved["workingHours"] as? String
-        == "[[],[[600,1020]],[[600,1020]],[[600,1020]],[[600,1020]],[[600,1020]],[]]")
+    let endSaved = TemporaryDefaults()
+    endSaved.defaults.addSuite(named: elsewhere.domain)
+    endSaved.defaults.set(16 * 60, forKey: "workingHoursEnd")
+    endSaved.migrate()
+    // The hours start at 9:00, as a start that was never saved did, not at the 8:00 found elsewhere.
+    #expect(endSaved.saved["workingHours"] as? String
+        == "[[],[[540,960]],[[540,960]],[[540,960]],[[540,960]],[[540,960]],[]]")
 }
 
 @Test func withoutOldHoursNothingIsSaved() {

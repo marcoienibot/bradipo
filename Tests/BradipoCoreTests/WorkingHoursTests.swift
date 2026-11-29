@@ -275,6 +275,29 @@ private let splitThursday = WorkingHours([
     #expect(hours[weekday: 6].last == Block(start: 30, end: 90))
 }
 
+@Test func removingABlockKeepsTheDaysOthers() {
+    var hours = WorkingHours([5: [Block(start: 8 * 60, end: 13 * 60), Block(start: 14 * 60, end: 18 * 60)]])
+    hours.removeBlock(at: 0, on: 5)
+    #expect(hours[weekday: 5] == [Block(start: 14 * 60, end: 18 * 60)])
+}
+
+@Test func removingABlockThatIsGoneRemovesNothing() {
+    // Settings removes a block by its place in the day, and the hours can have changed since it showed them. Friday's
+    // block keeps Thursday's from being the week's last, which stays anyway.
+    var hours = WorkingHours([5: [Block(start: 8 * 60, end: 13 * 60)], 6: [Block(start: 9 * 60, end: 17 * 60)]])
+    hours.removeBlock(at: 1, on: 5)
+    #expect(hours[weekday: 5] == [Block(start: 8 * 60, end: 13 * 60)])
+    #expect(hours[weekday: 6] == [Block(start: 9 * 60, end: 17 * 60)])
+}
+
+@Test func theWeeksLastBlockStays() {
+    // Hours without blocks would read back as the default, Monday to Friday from 9:00 to 17:00, in place of these
+    // Saturday ones, and without a block reminders would never come back.
+    var hours = WorkingHours([7: [Block(start: 10 * 60, end: 14 * 60)]])
+    hours.removeBlock(at: 0, on: 7)
+    #expect(hours[weekday: 7] == [Block(start: 10 * 60, end: 14 * 60)])
+}
+
 @Test func hoursAreAnHourShorterWhenTheClocksGoForward() {
     // The clock shows 4:00 two hours after 1:00, not three, so the end follows the clock rather than the hours
     // that pass.

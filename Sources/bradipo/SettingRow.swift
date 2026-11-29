@@ -404,8 +404,12 @@ private struct WorkingWeek: View {
 
     @ViewBuilder private func blocks(on weekday: Int, named day: String) -> some View {
         let blocks = week[weekday: weekday]
-        let add = Button("Add hours to \(day)", systemImage: "plus.circle") { week.addBlock(on: weekday) }
-            .help("Add hours")
+        let add = Button("Add hours to \(day)", systemImage: "plus.circle") {
+            // The new block follows the end of the day's last one, which a picker may still be editing.
+            endTimeEdit()
+            week.addBlock(on: weekday)
+        }
+        .help("Add hours")
         if blocks.isEmpty {
             Text("Day off").foregroundStyle(.secondary)
             add
@@ -458,15 +462,16 @@ private struct WorkingWeek: View {
 
     private func remove(_ index: Int, on weekday: Int) {
         // The pickers go by their block's place in the day, so one that kept the keyboard would go on to edit the
-        // block after it. Ending its edit first saves it, and leaves the keyboard nowhere. A picker edits its text
-        // without a field editor, so it has the keyboard itself. Anywhere else, such as on this button, the keyboard
-        // stays.
+        // block after it.
+        endTimeEdit()
+        week.removeBlock(at: index, on: weekday)
+    }
+
+    /// Ends the edit of the time picker that has the keyboard, which saves its time, and leaves the keyboard nowhere.
+    /// A picker edits its text without a field editor, so it has the keyboard itself. Anywhere else, such as on the
+    /// button clicked, the keyboard stays.
+    private func endTimeEdit() {
         if let window = NSApp.keyWindow, window.firstResponder is NSDatePicker { window.makeFirstResponder(nil) }
-        // The block can be gone already, if the hours changed since its row was drawn. Two clicks before the rows are
-        // drawn again could also remove the week's last block, without which reminders would never come back.
-        if week.blockCount > 1, week[weekday: weekday].indices.contains(index) {
-            week[weekday: weekday].remove(at: index)
-        }
     }
 }
 

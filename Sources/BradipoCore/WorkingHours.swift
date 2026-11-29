@@ -107,6 +107,15 @@ public struct WorkingHours: Equatable, Sendable {
         self[weekday: weekday].append(block ?? Block(start: 9 * 60, end: 17 * 60))
     }
 
+    /// Removes the block at `index` among a day's blocks. Nothing is removed when there's no block there, as when the
+    /// hours changed since Settings showed them, or when it's the week's last block: hours without blocks read back as
+    /// the default, Monday to Friday from 9:00 to 17:00, which would silently replace the person's own, and without a
+    /// block reminders would never come back.
+    public mutating func removeBlock(at index: Int, on weekday: Int) {
+        guard blockCount > 1, self[weekday: weekday].indices.contains(index) else { return }
+        self[weekday: weekday].remove(at: index)
+    }
+
     public func contains(_ date: Date, in calendar: Calendar) -> Bool {
         // Blocks end by the next day, so only those that start on the date's day or the day before can contain it.
         let today = calendar.startOfDay(for: date)
@@ -155,8 +164,9 @@ extension WorkingHours: RawRepresentable {
     }
 
     /// Reads the text that `rawValue` gives, which a preference edited by hand can garble. A time out of range is
-    /// read as the nearest one from 0:00 to 23:59, and what isn't a block or a day is left out, as are the days
-    /// after the seventh. Without a block, reminders would never come back, so a week without any is the default.
+    /// read as the nearest one from 0:00 to 23:59. What isn't a block is left out, as are the days after the
+    /// seventh, and a day that isn't a list of blocks is a day off. Without a block, reminders would never come back,
+    /// so a week without any is the default.
     public init(rawValue: String) {
         self.init()
         let days = (try? JSONSerialization.jsonObject(with: Data(rawValue.utf8))) as? [Any] ?? []
