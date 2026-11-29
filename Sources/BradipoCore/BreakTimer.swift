@@ -148,14 +148,11 @@ public struct BreakTimer: Sendable {
         // output can keep it running after its input stops, and nothing observes the camera.
         case .meeting:
             return 1
-        // macOS reports another app coming to the front, but not every quit: it posts no notification for an app that
-        // has given up its Dock icon by the time it quits. So a due break rechecks every second, as during a meeting.
-        case .appInFront:
-            return 1
-        // Resuming from the menu ticks, and notifications report the end of each away state. The app also wakes
-        // as working hours begin or end, and the end resets a countdown that's paused by hand. It wakes as well
-        // when a pause reaches its end.
-        case .manual, .outsideWorkingHours, .unavailable:
+        // Resuming from the menu ticks, and notifications report the end of each away state. The app in front is
+        // observed too, so another app coming to the front ticks, and so does that app quitting, also when macOS
+        // reports no quit. The app also wakes as working hours begin or end, and the end resets a countdown that's
+        // paused by hand or held by an app in front. It wakes as well when a pause reaches its end.
+        case .manual, .outsideWorkingHours, .unavailable, .appInFront:
             return [nextWorkingHoursBoundary(), pauseEnd].compactMap { $0?.timeIntervalSince(date) }.min()
         case nil:
             if phase == .resting || menuIsOpen || voiceOverIsRunning || menuBarCountdown.isShown(for: self) {
