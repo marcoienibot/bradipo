@@ -1,0 +1,71 @@
+name: Layered icon
+
+on:
+  push:
+    branches: [layered-app-icon]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  icon:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          xcrun --find actool
+          xcrun actool --version
+          ictool="$DEVELOPER_DIR/../Applications/Icon Composer.app/Contents/Executables/ictool"
+          ls -la "$(dirname "$ictool")" || true
+          "$ictool" --help || true
+      - name: Compile the icon
+        run: |
+          mkdir -p out/compiled
+          xcrun actool Resources/bradipo.icon --compile out/compiled \
+            --platform macosx --target-device mac --minimum-deployment-target 26.0 \
+            --app-icon bradipo --output-partial-info-plist out/compiled/partial-info.plist \
+            --output-format human-readable-text --notices --warnings --errors
+          ls -la out/compiled
+          plutil -p out/compiled/partial-info.plist
+          xcrun assetutil --info out/compiled/Assets.car | head -100
+      - name: Render the icon's appearances
+        run: |
+          ictool="$DEVELOPER_DIR/../Applications/Icon Composer.app/Contents/Executables/ictool"
+          mkdir -p out/previews
+          for rendition in Default Dark ClearLight ClearDark TintedLight TintedDark; do
+            "$ictool" Resources/bradipo.icon --export-image --output-file "out/previews/after-ictool-$rendition.png" \
+              --platform macOS --rendition "$rendition" --width 512 --height 512 --scale 1 \
+              || echo "::warning::ictool couldn't render $rendition"
+          done
+          ls -la out/previews
+      - name: Build the app before and after
+        run: |
+          ./scripts/build-app.sh 0.0.0
+          mkdir -p out/before out/after
+          ditto .build/bradipo.app out/before/bradipo.app
+          ditto .build/bradipo.app out/after/bradipo.app
+          cp out/compiled/Assets.car out/after/bradipo.app/Contents/Resources/
+          plutil -insert CFBundleIconName -string bradipo out/after/bradipo.app/Contents/Info.plist
+          codesign --force --sign - out/after/bradipo.app
+          for state in before after; do
+            for appearance in light dark; do
+              swift .github/icon-preview/render-app-icon.swift "out/$state/bradipo.app" \
+                "out/previews/$state-finder-$appearance.png" "$appearance" 512
+            done
+          done
+          ditto -c -k --keepParent out/after/bradipo.app out/bradipo.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bradipo-layered-icon
+          path: |
+            out/compiled
+            out/previews
+            out/bradipo.zip
+            Resources/bradipo.icon
