@@ -10,6 +10,14 @@
           "name" : "Eyes"
         },
         {
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.99608,0.90980,0.81961,1.00000"
+              }
+            }
+          ],
           "image-name" : "Face.svg",
           "name" : "Face"
         }

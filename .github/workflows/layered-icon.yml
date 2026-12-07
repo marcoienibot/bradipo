@@ -45,22 +45,13 @@ jobs:
               || echo "::warning::ictool couldn't render $rendition"
           done
           ls -la out/previews
-      - name: Build the app before and after
+      - name: Build the app with the layered icon
         run: |
           ./scripts/build-app.sh 0.0.0
-          mkdir -p out/before out/after
-          ditto .build/bradipo.app out/before/bradipo.app
-          ditto .build/bradipo.app out/after/bradipo.app
-          cp out/compiled/Assets.car out/after/bradipo.app/Contents/Resources/
-          plutil -insert CFBundleIconName -string bradipo out/after/bradipo.app/Contents/Info.plist
-          codesign --force --sign - out/after/bradipo.app
-          for state in before after; do
-            for appearance in light dark; do
-              swift .github/icon-preview/render-app-icon.swift "out/$state/bradipo.app" \
-                "out/previews/$state-finder-$appearance.png" "$appearance" 512
-            done
-          done
-          ditto -c -k --keepParent out/after/bradipo.app out/bradipo.zip
+          cp out/compiled/Assets.car .build/bradipo.app/Contents/Resources/
+          plutil -insert CFBundleIconName -string bradipo .build/bradipo.app/Contents/Info.plist
+          codesign --force --sign - .build/bradipo.app
+          ditto -c -k --keepParent .build/bradipo.app out/bradipo.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bradipo-layered-icon
