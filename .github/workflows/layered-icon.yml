@@ -27,14 +27,20 @@ jobs:
           "$ictool" --help || true
       - name: Compile the icon
         run: |
-          mkdir -p out/compiled
-          xcrun actool Resources/bradipo.icon --compile out/compiled \
-            --platform macosx --target-device mac --minimum-deployment-target 26.0 \
-            --app-icon bradipo --output-partial-info-plist out/compiled/partial-info.plist \
-            --output-format human-readable-text --notices --warnings --errors
-          ls -la out/compiled
-          plutil -p out/compiled/partial-info.plist
-          xcrun assetutil --info out/compiled/Assets.car | head -100
+          compile() {
+            mkdir -p "$1"
+            shift_out=$1; shift
+            xcrun actool Resources/bradipo.icon --compile "$shift_out" \
+              --platform macosx --target-device mac --minimum-deployment-target 26.0 \
+              --app-icon bradipo --output-partial-info-plist "$shift_out/partial-info.plist" \
+              --output-format human-readable-text --errors --warnings "$@"
+          }
+          compile out/compiled
+          compile out/compiled-again
+          compile out/compiled-no-fallback --enable-icon-stack-fallback-generation=disabled
+          ls -la out/compiled out/compiled-again out/compiled-no-fallback
+          if cmp out/compiled/Assets.car out/compiled-again/Assets.car; then echo "Deterministic"; else echo "Not deterministic"; fi
+          rm -rf out/compiled-again
       - name: Render the icon's appearances
         run: |
           ictool="$DEVELOPER_DIR/../Applications/Icon Composer.app/Contents/Executables/ictool"
@@ -57,6 +63,7 @@ jobs:
           name: bradipo-layered-icon
           path: |
             out/compiled
+            out/compiled-no-fallback
             out/previews
             out/bradipo.zip
             Resources/bradipo.icon
